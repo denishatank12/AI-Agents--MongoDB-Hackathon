@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - AI Onboarding Agent{% endblock %}
+
+{% block content %}
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- Main Chat Area -->
+    <div class="lg:col-span-2">
+        <div class="bg-white rounded-lg shadow-lg p-6">
+            <h2 class="text-2xl font-bold mb-4 text-gray-800">Ask a Question</h2>
+            
+            <div id="chat-container" class="border rounded-lg p-4 h-96 overflow-y-auto mb-4 bg-gray-50">
+                <div class="space-y-4" id="messages">
+                    <div class="bg-blue-100 p-3 rounded-lg">
+                        <p class="text-sm text-gray-600">👋 Welcome! I'm your AI onboarding assistant. Ask me anything about the team, codebase, or processes.</p>
+                    </div>
+                </div>
+            </div>
+            
+            <form id="question-form" class="flex space-x-2">
+                <input 
+                    type="text" 
+                    id="question-input" 
+                    placeholder="Ask a question..." 
+                    class="flex-1 border rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    required
+                >
+                <button 
+                    type="submit" 
+                    class="gradient-bg text-white px-6 py-2 rounded-lg hover:opacity-90"
+                >
+                    Send
+                </button>
+            </form>
+        </div>
+    </div>
+    
+    <!-- Sidebar -->
+    <div class="space-y-6">
+        <!-- Quick Actions -->
+        <div class="bg-white rounded-lg shadow-lg p-6">
+            <h3 class="text-xl font-bold mb-4 text-gray-800">Quick Actions</h3>
+            <div class="space-y-2">
+                <button onclick="askQuestion('Who are the experts in payment systems?')" class="w-full text-left px-4 py-2 bg-gray-100 rounded hover:bg-gray-200 text-sm">
+                    🔍 Find Expert
+                </button>
+                <button onclick="askQuestion('What are common deployment gotchas?')" class="w-full text-left px-4 py-2 bg-gray-100 rounded hover:bg-gray-200 text-sm">
+                    📚 Common Issues
+                </button>
+                <button onclick="askQuestion('Show me recent patterns learned')" class="w-full text-left px-4 py-2 bg-gray-100 rounded hover:bg-gray-200 text-sm">
+                    📊 View Patterns
+                </button>
+            </div>
+        </div>
+        
+        <!-- Session Info -->
+        <div class="bg-white rounded-lg shadow-lg p-6">
+            <h3 class="text-xl font-bold mb-4 text-gray-800">Session Info</h3>
+            <div class="text-sm text-gray-600 space-y-2">
+                <p><strong>User:</strong> {{ user.username }}</p>
+                <p><strong>Session:</strong> {{ session_id[:8] }}...</p>
+                <p><strong>Questions:</strong> <span id="question-count">0</span></p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let questionCount = 0;
+
+function addMessage(content, isUser = false) {
+    const messagesDiv = document.getElementById('messages');
+    const messageDiv = document.createElement('div');
+    messageDiv.className = isUser 
+        ? 'bg-purple-100 p-3 rounded-lg ml-auto max-w-md' 
+        : 'bg-blue-100 p-3 rounded-lg mr-auto max-w-md';
+    
+    const prefix = isUser ? '👤 You: ' : '🤖 Assistant: ';
+    messageDiv.innerHTML = `<p class="text-sm">${prefix}${content}</p>`;
+    
+    messagesDiv.appendChild(messageDiv);
+    document.getElementById('chat-container').scrollTop = document.getElementById('chat-container').scrollHeight;
+}
+
+function askQuestion(question) {
+    document.getElementById('question-input').value = question;
+    document.getElementById('question-form').dispatchEvent(new Event('submit'));
+}
+
+document.getElementById('question-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const question = document.getElementById('question-input').value;
+    if (!question.trim()) return;
+    
+    addMessage(question, true);
+    document.getElementById('question-input').value = '';
+    questionCount++;
+    document.getElementById('question-count').textContent = questionCount;
+    
+    // Show loading with status updates
+    const loadingDiv = document.createElement('div');
+    loadingDiv.id = 'loading';
+    loadingDiv.className = 'bg-gray-100 p-3 rounded-lg mr-auto max-w-md';
+    const statusDiv = document.createElement('div');
+    statusDiv.id = 'status-updates';
+    statusDiv.className = 'text-xs text-gray-500 space-y-1';
+    loadingDiv.appendChild(statusDiv);
+    document.getElementById('messages').appendChild(loadingDiv);
+    
+    function updateStatus(text) {
+        const statusDiv = document.getElementById('status-updates');
+        const statusItem = document.createElement('div');
+        statusItem.className = 'flex items-center space-x-2';
+        statusItem.innerHTML = `<span class="animate-pulse">●</span><span>${text}</span>`;
+        statusDiv.appendChild(statusItem);
+        document.getElementById('chat-container').scrollTop = document.getElementById('chat-container').scrollHeight;
+    }
+    
+    try {
+        const response = await axios.post('/api/answer', {
+            question: question,
+            stream: false
+        });
+        
+        // Show status updates if available
+        if (response.data.status_updates && response.data.status_updates.length > 0) {
+            response.data.status_updates.forEach(status => {
+                updateStatus(status);
+            });
+        }
+        
+        // Wait a moment to show status, then show answer
+        setTimeout(() => {
+            document.getElementById('loading').remove();
+            
+            // Get answer or error - handle both cases
+            const data = response?.data;
+            const result = data?.result;
+            
+            // Check for answer first
+            if (result?.answer) {
+                addMessage(result.answer);
+                
+                // Show sources if available
+                const sources = result.sources || [];
+                if (sources && Array.isArray(sources) && sources.length > 0) {
+                    const sourcesDiv = document.createElement('div');
+                    sourcesDiv.className = 'bg-gray-50 p-2 rounded mt-2 text-xs text-gray-600';
+                    sourcesDiv.innerHTML = '<strong>Sources:</strong> ' + 
+                        sources.map(s => (typeof s === 'string' ? s : (s.source || s))).join(', ');
+                    document.getElementById('messages').lastChild.appendChild(sourcesDiv);
+                }
+            } 
+            // Check for error in result
+            else if (result?.error) {
+                console.error('Error in result:', result.error);
+                addMessage('Error: ' + result.error);
+            }
+            // Check for top-level error
+            else if (data?.error) {
+                console.error('Error in data:', data.error);
+                addMessage('Error: ' + data.error);
+            }
+            // Check for error status
+            else if (data?.status === 'error') {
+                addMessage('Error: ' + (data.error || 'Unknown error occurred'));
+            }
+            // Last resort - show what we got
+            else {
+                console.error('Full response:', data);
+                addMessage('Error: Could not parse response. Status: ' + (data?.status || 'unknown') + ', Result keys: ' + (result ? Object.keys(result).join(', ') : 'none'));
+            }
+        }, 500);
+    } catch (error) {
+        document.getElementById('loading').remove();
+        addMessage('Error: ' + (error.response?.data?.detail || error.message));
+    }
+});
+</script>
+{% endblock %}
+

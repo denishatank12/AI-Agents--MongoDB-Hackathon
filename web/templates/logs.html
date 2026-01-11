@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+
+{% block title %}Logs - AI Onboarding Agent{% endblock %}
+
+{% block content %}
+<div class="max-w-7xl mx-auto p-6">
+    <div class="bg-white rounded-lg shadow-lg p-6">
+        <div class="flex justify-between items-center mb-4">
+            <h1 class="text-2xl font-bold text-gray-800">System Logs</h1>
+            <div class="flex space-x-2">
+                <button onclick="refreshLogs()" class="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600">
+                    🔄 Refresh
+                </button>
+                <button onclick="autoRefresh()" class="px-4 py-2 bg-green-500 text-white rounded hover:bg-green-600" id="auto-refresh-btn">
+                    ▶️ Auto-refresh
+                </button>
+                <a href="/dashboard" class="px-4 py-2 bg-gray-500 text-white rounded hover:bg-gray-600">
+                    ← Back to Dashboard
+                </a>
+            </div>
+        </div>
+        
+        <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-700 mb-2">
+                Show last <input type="number" id="lines-input" value="100" min="10" max="1000" class="w-20 px-2 py-1 border rounded"> lines
+            </label>
+        </div>
+        
+        <div id="logs-container" class="bg-gray-900 text-green-400 p-4 rounded-lg font-mono text-sm overflow-auto" style="max-height: 70vh;">
+            <div id="logs-content">Loading logs...</div>
+        </div>
+        
+        <div class="mt-4 text-sm text-gray-600">
+            <p>Log file: <code>/tmp/web_ui.log</code></p>
+            <p id="log-info">Total lines: -</p>
+        </div>
+    </div>
+</div>
+
+<script>
+let autoRefreshInterval = null;
+
+function refreshLogs() {
+    const lines = document.getElementById('lines-input').value || 100;
+    const logsContent = document.getElementById('logs-content');
+    const logInfo = document.getElementById('log-info');
+    
+    logsContent.textContent = 'Loading...';
+    
+    fetch(`/api/logs?lines=${lines}`)
+        .then(response => response.json())
+        .then(data => {
+            if (data.logs) {
+                logsContent.textContent = data.logs;
+                logInfo.textContent = `Total lines: ${data.total_lines || 0}`;
+                // Auto-scroll to bottom
+                const container = document.getElementById('logs-container');
+                container.scrollTop = container.scrollHeight;
+            } else {
+                logsContent.textContent = 'No logs available';
+            }
+        })
+        .catch(error => {
+            logsContent.textContent = 'Error loading logs: ' + error.message;
+        });
+}
+
+function autoRefresh() {
+    const btn = document.getElementById('auto-refresh-btn');
+    
+    if (autoRefreshInterval) {
+        clearInterval(autoRefreshInterval);
+        autoRefreshInterval = null;
+        btn.textContent = '▶️ Auto-refresh';
+        btn.className = 'px-4 py-2 bg-green-500 text-white rounded hover:bg-green-600';
+    } else {
+        autoRefreshInterval = setInterval(refreshLogs, 2000); // Refresh every 2 seconds
+        btn.textContent = '⏸️ Stop auto-refresh';
+        btn.className = 'px-4 py-2 bg-red-500 text-white rounded hover:bg-red-600';
+    }
+}
+
+// Initial load
+refreshLogs();
+
+// Refresh when lines input changes
+document.getElementById('lines-input').addEventListener('change', refreshLogs);
+</script>
+{% endblock %}
+
+

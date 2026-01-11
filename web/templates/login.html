@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}Login - AI Onboarding Agent{% endblock %}
+
+{% block content %}
+<div class="max-w-md mx-auto mt-20">
+    <div class="bg-white rounded-lg shadow-xl p-8">
+        <h2 class="text-3xl font-bold text-center mb-8 text-gray-800">Login</h2>
+        
+        {% if error %}
+        <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
+            {{ error }}
+        </div>
+        {% endif %}
+        
+        <form method="POST" action="/login" class="space-y-6">
+            <div>
+                <label class="block text-gray-700 text-sm font-bold mb-2" for="username">
+                    Username
+                </label>
+                <input 
+                    class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline" 
+                    id="username" 
+                    name="username" 
+                    type="text" 
+                    placeholder="Enter your username"
+                    required
+                >
+            </div>
+            
+            <div>
+                <label class="block text-gray-700 text-sm font-bold mb-2" for="password">
+                    Password
+                </label>
+                <input 
+                    class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline" 
+                    id="password" 
+                    name="password" 
+                    type="password" 
+                    placeholder="Enter your password"
+                    required
+                >
+            </div>
+            
+            <div class="flex items-center justify-between">
+                <button 
+                    class="gradient-bg text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline hover:opacity-90 w-full" 
+                    type="submit"
+                >
+                    Sign In
+                </button>
+            </div>
+            
+            <div class="text-center text-sm text-gray-600">
+                <p>Don't have an account? <a href="/register" class="text-purple-600 hover:underline">Register</a></p>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+
