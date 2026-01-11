@@ -103,6 +103,7 @@ class OnboardingAssistant(BaseAgent):
             # Get recent commits - use direct function calls
             emit_status("Fetching recent commits...")
             commits_data = []
+            total_commits = 0
             try:
                 # Get repository list
                 repos = await github_integration.get_repository_list()
@@ -112,13 +113,17 @@ class OnboardingAssistant(BaseAgent):
                     # Get commits from first few repos
                     for repo_name in repos[:3]:
                         logger.info(f"[HARDCODED HANDLER] Getting commits from {repo_name}")
-                        commits = await github_integration.get_recent_commits(repo_name, limit=5)
-                        logger.info(f"[HARDCODED HANDLER] Got {len(commits)} commits from {repo_name}")
-                        if commits:
-                            commits_data.append({
-                                "repo": repo_name,
-                                "commits": commits
-                            })
+                        try:
+                            commits = await github_integration.get_recent_commits(repo_name, limit=10)
+                            logger.info(f"[HARDCODED HANDLER] Got {len(commits)} commits from {repo_name}")
+                            if commits:
+                                commits_data.append({
+                                    "repo": repo_name,
+                                    "commits": commits
+                                })
+                                total_commits += len(commits)
+                        except Exception as e:
+                            logger.warning(f"[HARDCODED HANDLER] Error getting commits from {repo_name}: {e}")
                 else:
                     logger.warning("[HARDCODED HANDLER] No repositories found")
             except Exception as e:
@@ -127,10 +132,11 @@ class OnboardingAssistant(BaseAgent):
             # Get Slack messages - use direct function calls
             emit_status("Fetching Slack messages...")
             slack_data = []
+            total_messages = 0
             try:
                 # Get channels directly
                 channels_result = await slack_integration.get_channels()
-                logger.info(f"[HARDCODED HANDLER] Channels result: {type(channels_result)}")
+                logger.info(f"[HARDCODED HANDLER] Channels result type: {type(channels_result)}")
                 
                 channels = []
                 if isinstance(channels_result, dict):
@@ -143,8 +149,8 @@ class OnboardingAssistant(BaseAgent):
                 
                 logger.info(f"[HARDCODED HANDLER] Found {len(channels)} channels")
                 
-                # Get messages from first few channels
-                for channel in channels[:3]:
+                # Get messages from first few active channels
+                for channel in channels[:5]:
                     channel_name = channel.get("name", "") if isinstance(channel, dict) else str(channel)
                     channel_id = channel.get("id", "") if isinstance(channel, dict) else None
                     
@@ -153,60 +159,119 @@ class OnboardingAssistant(BaseAgent):
                         try:
                             # Use channel ID if available, otherwise use name
                             channel_identifier = channel_id if channel_id else channel_name
-                            messages = await slack_integration.get_recent_messages(channel_identifier, limit=10)
+                            messages = await slack_integration.get_recent_messages(channel_identifier, limit=15)
                             logger.info(f"[HARDCODED HANDLER] Got {len(messages)} messages from {channel_name or channel_id}")
                             if messages:
                                 slack_data.append({
                                     "channel": channel_name or channel_id,
                                     "messages": messages
                                 })
+                                total_messages += len(messages)
                         except Exception as e:
                             logger.warning(f"[HARDCODED HANDLER] Error getting messages from {channel_name}: {e}")
             except Exception as e:
                 logger.error(f"[HARDCODED HANDLER] Error fetching Slack messages: {e}", exc_info=True)
             
-            # Format the answer with actual data
-            answer_parts = ["Based on recent activity, here's what you should focus on:\n"]
+            # Format a nice summary answer
+            emit_status("Summarizing findings...")
+            answer_parts = []
             
+            # Summary header
+            answer_parts.append("## 📋 What You Should Be Working On\n")
+            answer_parts.append("Based on recent team activity and code changes, here's what needs your attention:\n")
+            
+            # GitHub commits section
             if commits_data:
-                answer_parts.append("\n**Recent Code Activity:**")
+                answer_parts.append("### 💻 Recent Code Activity\n")
                 for repo_info in commits_data:
                     repo = repo_info["repo"]
                     commits = repo_info["commits"]
-                    answer_parts.append(f"\n- **{repo}**: {len(commits)} recent commits")
-                    for commit in commits[:3]:
-                        msg = commit.get('message', 'No message')
+                    answer_parts.append(f"**Repository: {repo}** ({len(commits)} recent commits)\n")
+                    
+                    # Group by author to see who's been active
+                    authors = {}
+                    for commit in commits:
+                        author = commit.get('author', 'unknown')
+                        if author not in authors:
+                            authors[author] = []
+                        authors[author].append(commit)
+                    
+                    # Show top commits
+                    for commit in commits[:5]:
+                        msg = commit.get('message', 'No message').strip()
                         author = commit.get('author', 'unknown')
                         date = commit.get('date', '')
-                        answer_parts.append(f"  - {msg[:60]}{'...' if len(msg) > 60 else ''} (by {author})")
+                        # Clean commit message (remove newlines, truncate)
+                        msg_clean = ' '.join(msg.split())[:100]
+                        if len(msg) > 100:
+                            msg_clean += "..."
+                        answer_parts.append(f"  • {msg_clean}")
+                        answer_parts.append(f"    └─ by {author}")
+                    
+                    if len(commits) > 5:
+                        answer_parts.append(f"    ... and {len(commits) - 5} more commits\n")
+                    else:
+                        answer_parts.append("")
             else:
-                answer_parts.append("\n**Recent Code Activity:** No recent commits found.")
+                answer_parts.append("### 💻 Recent Code Activity\n")
+                answer_parts.append("No recent commits found in your repositories.\n")
             
+            # Slack messages section
             if slack_data:
-                answer_parts.append("\n\n**Recent Team Discussions:**")
+                answer_parts.append("\n### 💬 Recent Team Discussions\n")
                 for channel_info in slack_data:
                     channel = channel_info["channel"]
                     messages = channel_info["messages"]
-                    answer_parts.append(f"\n- **#{channel}**: {len(messages)} recent messages")
-                    for msg in messages[:3]:
+                    answer_parts.append(f"**Channel: #{channel}** ({len(messages)} recent messages)\n")
+                    
+                    # Show most recent messages
+                    for msg in messages[:5]:
                         if isinstance(msg, dict):
                             text = msg.get("text", msg.get("message", ""))
                             user = msg.get("user", msg.get("username", "unknown"))
+                            ts = msg.get("ts", "")
                         else:
                             text = str(msg)
                             user = "unknown"
-                        if text:
-                            answer_parts.append(f"  - {text[:80]}{'...' if len(text) > 80 else ''} (by {user})")
+                            ts = ""
+                        
+                        if text and text.strip():
+                            # Clean message text
+                            text_clean = ' '.join(text.split())[:150]
+                            if len(text) > 150:
+                                text_clean += "..."
+                            answer_parts.append(f"  • {text_clean}")
+                            if user != "unknown":
+                                answer_parts.append(f"    └─ by {user}")
+                    
+                    if len(messages) > 5:
+                        answer_parts.append(f"    ... and {len(messages) - 5} more messages\n")
+                    else:
+                        answer_parts.append("")
             else:
-                answer_parts.append("\n\n**Recent Team Discussions:** No recent messages found.")
+                answer_parts.append("\n### 💬 Recent Team Discussions\n")
+                answer_parts.append("No recent messages found in Slack channels.\n")
             
-            logger.info(f"[HARDCODED HANDLER] Returning answer with {len(commits_data)} repos and {len(slack_data)} channels")
+            # Action items summary
+            answer_parts.append("\n### 🎯 Suggested Focus Areas\n")
+            if commits_data:
+                answer_parts.append(f"• Review recent code changes ({total_commits} commits across {len(commits_data)} repositories)")
+                answer_parts.append("• Check for any pull requests that need review")
+                answer_parts.append("• Look for any breaking changes or important updates")
+            if slack_data:
+                answer_parts.append(f"• Catch up on team discussions ({total_messages} messages across {len(slack_data)} channels)")
+                answer_parts.append("• Respond to any questions or mentions")
+                answer_parts.append("• Review any action items or decisions made")
+            if not commits_data and not slack_data:
+                answer_parts.append("• No recent activity detected - you're all caught up!")
+            
+            logger.info(f"[HARDCODED HANDLER] Returning summary with {len(commits_data)} repos ({total_commits} commits) and {len(slack_data)} channels ({total_messages} messages)")
             
             return {
                 "answer": "\n".join(answer_parts),
                 "sources": [
-                    {"type": "github_commits", "data": commits_data},
-                    {"type": "slack_messages", "data": slack_data}
+                    {"type": "github_commits", "data": commits_data, "count": total_commits},
+                    {"type": "slack_messages", "data": slack_data, "count": total_messages}
                 ]
             }
         
